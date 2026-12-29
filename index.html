@@ -11405,10 +11405,87 @@ const acilis=(()=>{
 requestAnimationFrame(frame)
 </script></html>
 
-<script>// Tarayıcı linki için: sunucu yok, oda isteği sayfada karşılanır.
+<script>// Tarayıcı linki için: sunucu yok, oda isteği sayfada karşılanır. Oda kurmak exe ister; davet koduyla katılmak tarayıcıdan da olur.
+// Kod çözme ve tanışma oda.js / ag.js ile aynı kuralı kullanır, biri değişirse öteki de değişmeli.
 (()=>{
-const F=window.fetch,en=()=>{try{return localStorage.getItem('de.dil')==='en'}catch{return false}}
-window.fetch=function(u,o){if(u!=='/api')return F.apply(this,arguments)
- return Promise.resolve(Response.json({error:en()?'Playing with a friend needs the Windows version of the game.':'Arkadaşla oynamak için oyunun Windows sürümü gerekiyor.'}))}
+const A=window.DE_AG||{},SUNUCU=A.sunucu||['https://ntfy.sh/','https://ntfy.adminforge.de/','https://ntfy.envs.net/'],STUN=A.stun||['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']
+const F=window.fetch.bind(window),SURUM=(document.title.match(/v([\d.]+)/)||[])[1],bekle=ms=>new Promise(r=>setTimeout(r,ms)),en=()=>{try{return localStorage.getItem('de.dil')==='en'}catch{return false}}
+const Y={kur:['Tarayıcıdan oda kurulamıyor, odayı Windows sürümü kurar. Arkadaşının kodunu "Kodla katıl"a yazabilirsin.','Rooms are created from the Windows version. You can still join with a friend\'s code.'],kod:['Kod hatalı. Kodun tamamını kopyalayıp yapıştır.','Wrong code. Copy and paste the whole code.'],eski:['Bu kod eski bir sürümden. Arkadaşın oyunu kapatıp açsın, kendini güncellesin.','This code is from an old version. Ask your friend to restart the game so it updates.'],
+bul:['İnternetteki buluşma noktasına ulaşılamadı. İnternet bağlantını kontrol et.','Could not reach the meeting point. Check your internet connection.'],yok:['Oda bulunamadı. Arkadaşının oyunu açık ve odası kurulu mu? Kod en son kurduğu odanın kodu olmalı.','Room not found. Is your friend\'s game open with the room up? Use the code of their latest room.'],ice:['Arkadaşın bulundu ama iki internet doğrudan bağlanmaya izin vermiyor. Biriniz başka bir internetle (örneğin telefondan) deneyin.','Found your friend, but the two networks do not allow a direct connection. One of you should try another network (a phone hotspot, for example).'],
+bag:['Arkadaşına bağlanılıyor…','Connecting to your friend…'],kop:['Oda bağlantısı koptu, yeniden deneniyor…','Lost the room connection, retrying…'],
+seneski:['Sayfadaki oyun eski kalmış. Sayfayı yenileyip kodu yeniden yaz.','This page has an older version. Reload it and enter the code again.'],oeski:['Arkadaşındaki oyun eski. Oyunu kapatıp açsın, kendini güncellesin, sonra odayı yeniden kursun.','Your friend has an older version. Ask them to restart the game so it updates, then create the room again.']}
+const y=k=>Y[k][en()?1:0],hata=k=>Error(y(k))
+const yazi=k=>{let e=document.getElementById('exe-koptu');if(!k)return e?.remove();if(!e){e=document.createElement('div');e.id='exe-koptu';e.dataset.dil='';e.style.cssText='position:fixed;z-index:99;top:14px;left:50%;transform:translateX(-50%);background:#fff08a;color:#1c294b;border:3px solid #1c294b;border-radius:8px;padding:8px 18px;font:22px DEDuz,sans-serif';document.body.append(e)}e.textContent=y(k)}
+const st=document.createElement('style');st.textContent='#defter .haneler{font-size:30px!important;letter-spacing:.03em!important;padding-left:0!important}#defter .odakod{font-size:44px!important;letter-spacing:.04em!important;overflow-wrap:anywhere}';document.head.append(st)
+const b64=b=>{let s='';for(const x of b)s+=String.fromCharCode(x);return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join('')
+const gec=async(b,d)=>new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(d)).arrayBuffer())
+
+async function coz(metin){const H='0123456789ABCDEFGHJKMNPQRSTVWXYZ',s=String(metin).toUpperCase().replace(/O/g,'0').replace(/[IL]/g,'1').replace(/[^0-9A-Z]/g,'');let bit='';for(const c of s){const i=H.indexOf(c);if(i<0)throw hata('kod');bit+=i.toString(2).padStart(5,'0')}
+ const b=Uint8Array.from((bit.match(/.{8}/g)||[]).map(x=>parseInt(x,2))),g=b.slice(0,-1);if(b.length<8||new Uint8Array(await crypto.subtle.digest('SHA-256',g))[0]!==b[b.length-1])throw hata('kod');if(g.length%4===0)throw hata('eski');if((g.length-7)%4)throw hata('kod');return g.slice(1,7)}
+
+async function kanal(anahtar,duy){
+ const h=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode('doodle-edgers-oda'),iterations:200000},await crypto.subtle.importKey('raw',anahtar,'PBKDF2',false,['deriveBits']),384)),konu='de'+hex(h.slice(0,16)),G=await crypto.subtle.importKey('raw',h.slice(16),'AES-GCM',false,['encrypt','decrypt'])
+ const bitir=new AbortController();let acik=0
+ // tel biçimi: iv 12 | etiket 16 | şifreli; WebCrypto etiketi sona koyar
+ const ac=async s=>{let son='';for(let i=0;!bitir.signal.aborted&&i<4;i++){try{const r=await F(s+konu+'/json'+(son?'?since='+son:''),{signal:bitir.signal,cache:'no-store'});if(!r.ok)throw 0;const o=r.body.getReader(),d=new TextDecoder();let k='';for(;;){const{done,value}=await o.read();if(done)break;k+=d.decode(value,{stream:true});let n;while((n=k.indexOf('\n'))>=0){const x=k.slice(0,n);k=k.slice(n+1);if(!x)continue;const m=JSON.parse(x);if(m.event==='open'){acik++;son||=String(m.time)}if(m.event==='message'){son=m.id;try{const b=unb64(m.message),c=new Uint8Array(b.length-12);c.set(b.slice(28));c.set(b.slice(12,28),b.length-28);duy(JSON.parse(new TextDecoder().decode(await gec(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},G,c),new DecompressionStream('deflate-raw')))))}catch{}}}}}catch{}await bekle(1500)}}
+ SUNUCU.forEach(ac)
+ return{async hazir(ms){for(const t=Date.now();Date.now()-t<ms&&!acik;)await bekle(100);return acik>0},kapat(){bitir.abort()},
+  async gonder(v){const iv=crypto.getRandomValues(new Uint8Array(12)),z=await gec(new TextEncoder().encode(JSON.stringify({...v,no:hex(crypto.getRandomValues(new Uint8Array(8)))})),new CompressionStream('deflate-raw')),c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},G,z)),t=new Uint8Array(12+c.length);t.set(iv);t.set(c.slice(-16),12);t.set(c.slice(0,-16),28)
+   const s=await Promise.allSettled(SUNUCU.map(s=>F(s+konu,{method:'POST',body:b64(t),headers:{Firebase:'no'},signal:AbortSignal.timeout(8000)}).then(r=>{if(!r.ok)throw 0})));return s.some(x=>x.status==='fulfilled')}}
+}
+
+let anahtar=null,bag=null,suren=null // bag: {ac(yaz)→bağlantı, olu}
+async function bagla(){
+ const kim=hex(crypto.getRandomValues(new Uint8Array(8)));let ver;const yanit=new Promise(r=>ver=r),k=await kanal(anahtar,m=>{if(m.t==='yanit'&&m.kim===kim)ver(m.sdp)})
+ const pc=new RTCPeerConnection({iceServers:[{urls:STUN}]}),dc=pc.createDataChannel('oda'),l=new Map();dc.binaryType='arraybuffer';let no=0,z;const b={olu:false}
+ const son=()=>{if(b.olu)return;b.olu=true;pc.close();for(const x of[...l.values()])x.kapandi();l.clear()}
+ const at=(t,n,v)=>{const u=new Uint8Array(5+(v?.length||0));u[0]=t;new DataView(u.buffer).setUint32(1,n);if(v)u.set(v,5);if(dc.readyState==='open')dc.send(u)}
+ b.ac=x=>{const n=++no;l.set(n,x);at(0,n);x.yaz=v=>{for(let i=0;i<v.length;i+=15000)at(1,n,v.slice(i,i+15000))};x.bitir=()=>{if(l.delete(n))at(2,n)}}
+ dc.onmessage=e=>{const u=new Uint8Array(e.data),n=new DataView(e.data).getUint32(1),x=l.get(n);if(!x)return;if(u[0]===1)x.veri(u.subarray(5));else if(u[0]===2){l.delete(n);x.kapandi()}}
+ pc.onconnectionstatechange=()=>{clearTimeout(z);const s=pc.connectionState;if(s==='failed'||s==='closed')son();else if(s==='disconnected')z=setTimeout(son,7000)}
+ try{
+  const acildi=new Promise((r,h)=>{dc.onopen=r;dc.onclose=()=>{son();h(hata('ice'))}});acildi.catch(()=>{})
+  const topla=new Promise(r=>{let z=setTimeout(r,3000);pc.onicegatheringstatechange=()=>pc.iceGatheringState==='complete'&&r();pc.onicecandidate=e=>{if(e.candidate?.type==='srflx'){clearTimeout(z);z=setTimeout(r,600)}}})
+  await pc.setLocalDescription();const[h]=await Promise.all([k.hazir(8000),topla]),t={t:'teklif',kim,sdp:pc.localDescription.sdp}
+  if(!h||!await k.gonder(t))throw hata('bul')
+  const yn=setInterval(()=>k.gonder(t),5000),c=await Promise.race([yanit,bekle(15000)]).finally(()=>clearInterval(yn));if(!c)throw hata('yok')
+  await pc.setRemoteDescription({type:'answer',sdp:c});await Promise.race([acildi,bekle(15000).then(()=>{throw hata('ice')})]);return bag=b
+ }catch(e){son();throw e}finally{k.kapat()}
+}
+const saglam=()=>bag&&!bag.olu?Promise.resolve(bag):suren??=bagla().finally(()=>suren=null)
+
+// Kanal üstünde küçük HTTP istemcisi: oda sahibinin exe'si sıradan HTTP konuşur
+async function iste(yol,govde,akis){
+ const b=await saglam(),E=new TextEncoder(),D=new TextDecoder()
+ return new Promise((ok,no)=>{let kuyruk=new Uint8Array(),bas=null,parca=[],kalan=0,bitti=false
+  const zaman=akis?0:setTimeout(()=>{x.bitir();no(hata('ice'))},8000)
+  const govdeAl=v=>{if(akis)akis.veri(v);else parca.push(v)},son=()=>{if(bitti)return;bitti=true;clearTimeout(zaman);if(akis){akis.son();return ok(bas)}if(!bas)return no(hata('ice'));new Blob(parca).text().then(t=>ok(JSON.parse(t))).catch(no)}
+  const x={kapandi:son,veri(v){const q=new Uint8Array(kuyruk.length+v.length);q.set(kuyruk);q.set(v,kuyruk.length);kuyruk=q
+   if(!bas){let i=0;while(i+3<q.length&&!(q[i]===13&&q[i+1]===10&&q[i+2]===13&&q[i+3]===10))i++;if(i+3>=q.length)return;const s=D.decode(q.slice(0,i));bas={kod:+s.split(' ')[1],s:s.toLowerCase()};kuyruk=q.slice(i+4);bas.parcali=/transfer-encoding: *chunked/.test(bas.s);bas.uz=+(bas.s.match(/content-length: *(\d+)/)||[])[1];if(akis&&(bas.kod!==200||!/event-stream/.test(bas.s))){x.bitir();return son()}akis?.basla(/x-sikisik/.test(bas.s))}
+   if(!bas.parcali){if(kuyruk.length){govdeAl(kuyruk);kalan+=kuyruk.length;kuyruk=new Uint8Array()}if(kalan>=bas.uz)son();return}
+   for(;;){let i=0;while(i+1<kuyruk.length&&!(kuyruk[i]===13&&kuyruk[i+1]===10))i++;if(i+1>=kuyruk.length)return;const n=parseInt(D.decode(kuyruk.slice(0,i)),16);if(!n){x.bitir();return son()}if(kuyruk.length<i+2+n+2)return;govdeAl(kuyruk.slice(i+2,i+2+n));kuyruk=kuyruk.slice(i+4+n)}}}
+  b.ac(x);if(akis)akis.bitir=x.bitir
+  const g=govde&&E.encode(govde);x.yaz(E.encode(`${g?'POST':'GET'} ${yol} HTTP/1.1\r\nHost: oda\r\nConnection: close\r\n${g?`Content-Type: application/json\r\nContent-Length: ${g.length}\r\n`:''}\r\n`));if(g)x.yaz(g)})
+}
+
+const sayi=s=>String(s).split('.').map(Number),eski=(a,b)=>{const x=sayi(a),z=sayi(b);for(let i=0;i<4;i++){const f=(x[i]||0)-(z[i]||0);if(f)return f<0}return false}
+async function api(o){
+ if(o.act==='create')throw hata('kur')
+ if(o.act==='join'){
+  const kod=await coz(o.code),z=setTimeout(()=>yazi('bag'),500)
+  try{if(!anahtar||hex(kod)!==hex(anahtar)){anahtar=kod;bag=null}
+   const s=await iste('/selam?k='+hex(anahtar));if(s.surum!==SURUM)throw hata(eski(SURUM,s.surum)?'seneski':'oeski');if(!s.var)throw hata('yok')
+   const c=await iste('/api',JSON.stringify({...o,code:hex(anahtar)}));if(!c.error)c.code=o.code;return c}finally{clearTimeout(z);yazi()}}
+ if(!anahtar)throw hata('yok');return iste('/api',JSON.stringify({...o,code:hex(anahtar)}))
+}
+window.fetch=function(u,o){return u==='/api'?api(JSON.parse(o.body)).catch(e=>({error:e.message})).then(r=>Response.json(r)):F(u,o)}
+const ES=window.EventSource
+window.EventSource=function(u){if(!String(u).startsWith('/events'))return new ES(u)
+ const self={onmessage:null,close(){dur=true}},token=new URLSearchParams(u.split('?')[1]).get('token');let dur=false
+ ;(async()=>{while(!dur){let z=null
+  try{await iste('/events?'+new URLSearchParams({code:hex(anahtar),token}),null,{basla(sik){let k='';const D=new TextDecoder(),yaz=v=>{k+=D.decode(v,{stream:true});let i;while((i=k.indexOf('\n\n'))>=0){const m=k.slice(0,i);k=k.slice(i+2);if(m.startsWith('data: ')){yazi();self.onmessage?.({data:m.slice(6)})}}}
+    if(!sik){this.veri=yaz;return}const d=new DecompressionStream('deflate-raw');z=d.writable.getWriter();this.veri=v=>z.write(v).catch(()=>{});(async()=>{const r=d.readable.getReader();for(;;){const{done,value}=await r.read();if(done)break;yaz(value)}})().catch(()=>{})},veri(){},son(){z?.abort().catch(()=>{})}})}catch{}
+  if(dur)break;yazi('kop');await bekle(1500)}})()
+ return self}
 })()
 </script>
