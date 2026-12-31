@@ -1,3 +1,3 @@
 # Doodle Edgers
 
-Oyunun kendini güncellemek için indirdiği dosyalar. Son sürüm: 0.6.65
+Oyunun kendini güncellemek için indirdiği dosyalar. Son sürüm: 0.6.66
